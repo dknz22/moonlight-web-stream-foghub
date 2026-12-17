@@ -66,6 +66,7 @@ impl Drop for JsonStorage {
 }
 
 struct Session {
+    foghub_token: Option<String>,
     created_at: Instant,
     expiration: Duration,
     user_id: u32,
@@ -307,6 +308,7 @@ fn role_from_json(role_id: RoleId, role: &V3Role) -> StorageRole {
 fn user_from_json(user_id: UserId, user: &V3User) -> StorageUser {
     StorageUser {
         id: user_id,
+        foghub_id: user.foghub_id,
         name: user.name.clone(),
         password: user.password.as_ref().map(|password| StoragePassword {
             salt: password.salt,
@@ -513,6 +515,7 @@ impl Storage for JsonStorage {
 
     async fn add_user(&self, user: StorageUserAdd) -> Result<StorageUser, AppError> {
         let user = V3User {
+            foghub_id: user.foghub_id,
             role_id: user.role_id.0,
             name: user.name,
             password: user.password.map(|password| V2UserPassword {
@@ -551,6 +554,7 @@ impl Storage for JsonStorage {
 
         Ok(StorageUser {
             id: UserId(id),
+            foghub_id: user.foghub_id,
             name: user.name,
             password: user.password.map(|password| StoragePassword {
                 salt: password.salt,
@@ -571,6 +575,9 @@ impl Storage for JsonStorage {
         let user_lock = users.get(&user_id.0).ok_or(AppError::UserNotFound)?;
         let mut user = user_lock.write().await;
 
+        if user.foghub_id.is_some() && modify.password.as_ref().is_some_and(Option::is_some) {
+            return Err(AppError::Forbidden);
+        }
         if let Some(password) = modify.password {
             user.password = password.map(|password| V2UserPassword {
                 salt: password.salt,
@@ -648,10 +655,15 @@ impl Storage for JsonStorage {
         let out = join_all(futures).await;
         Ok(Either::Right(out))
     }
-    async fn any_user_exists(&self) -> Result<bool, AppError> {
+    async fn any_local_user_exists(&self) -> Result<bool, AppError> {
         let users = self.users.read().await;
 
-        Ok(!users.is_empty())
+        for user in users.values() {
+            if user.read().await.foghub_id.is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn default_user(&self) -> Result<Option<Either<UserId, StorageUser>>, AppError> {
@@ -673,6 +685,7 @@ impl Storage for JsonStorage {
         &self,
         user_id: UserId,
         expiration: Duration,
+        foghub_token: Option<String>,
     ) -> Result<SessionToken, AppError> {
         let mut token;
         {
@@ -691,6 +704,7 @@ impl Storage for JsonStorage {
         sessions.insert(
             token,
             Session {
+                foghub_token,
                 created_at: Instant::now(),
                 expiration,
                 user_id: user_id.0,
@@ -698,6 +712,14 @@ impl Storage for JsonStorage {
         );
 
         Ok(token)
+    }
+    async fn foghub_token(&self, token: SessionToken) -> Result<Option<String>, AppError> {
+        let sessions = self.sessions.read().await;
+        let session = sessions
+            .get(&token)
+            .filter(|s| s.created_at.elapsed() < s.expiration)
+            .ok_or(AppError::SessionTokenNotFound)?;
+        Ok(session.foghub_token.clone())
     }
     async fn remove_session_token(&self, session: SessionToken) -> Result<(), AppError> {
         let mut sessions = self.sessions.write().await;

@@ -1,0 +1,60 @@
+/* FogHub account is part of the catalog, with the same navigation on all steps. */
+.fh #fh-profile {
+    margin: clamp(24px, 6vh, 68px) auto 48px;
+    max-width: 424px;
+    color: #fff;
+    font: 1rem/1.45 "Segoe UI", system-ui, sans-serif;
+    user-select: text;
+}
+.fh #fh-profile * { text-shadow:none; box-shadow:none; box-sizing:border-box; }
+.fh #fh-profile h2 { margin: 0 0 24px; font-size: 1.65rem; line-height: 1.25; overflow-wrap: anywhere; color: inherit; }
+.fh #fh-profile h2::before {
+    content:""; display:inline-block; width:28px; height:28px; margin-right:12px;
+    background: url(../resources/foghub/foghub_profile_user.svg) center/contain no-repeat;
+    vertical-align: -4px;
+}
+.fh #fh-profile :is(p,label,summary,small) { font: inherit; color: #bcbec5; margin:0; }
+.fh #fh-profile :is(label,small) { font-size: .925rem; }
+.fh #fh-profile :is(.fa-field, .fa-agree) { display:block; margin-top: 16px; }
+.fh #fh-profile :is(a,summary,button) { color:var(--mint); cursor:pointer; }
+.fh #fh-profile :is(a,summary) { font-size:.94rem; }
+.fh #fh-profile details { margin: 20px 0; }
+.fh #fh-profile details label:last-child { display:block; margin-top:12px; }
+.fh #fh-profile .fa-field input {
+    display:block; width:100%; min-width:0; max-width:none; height:48px;
+    margin: 7px 0 0; padding: 0 14px; border: 1px solid #50545c;
+    background: #282b31; border-radius: 9px; color: #fff;
+    font: 1rem "Segoe UI",system-ui,sans-serif; max-height: none; transition: border-color .15s;
+}
+.fh #fh-profile .fa-field input:focus { border-color: var(--mint); outline: 1px solid var(--mint); outline-offset:0; }
+.fh #fh-profile input[type=checkbox] { appearance:auto; accent-color:var(--mint); vertical-align: middle; margin:0 6px 0 0; width:18px; height:18px; }
+.fh #fh-profile input[type=checkbox]::before { display:none; }
+.fh #fh-profile button {
+    display:block; width:100%; margin:0; min-height:46px; background:none;
+    padding: 6px 0; border:0; border-radius:9px; font:inherit; transform:none;
+}
+.fh #fh-profile button:hover { background:#ffffff08; }
+.fh #fh-profile button:disabled { opacity:.65; cursor:wait; }
+.fh #fh-profile .fa-main { background:var(--mint); color:#15252a; font-weight:600; margin: 24px 0 10px; height:48px; }
+.fh #fh-profile .fa-main:hover { background:#a1f4dd; }
+.fh #fh-profile .fa-reveal { font-size:.875rem; width:auto; margin-left:auto; min-height:36px; }
+.fh #fh-profile .fa-error:not(:empty) { color:#ff958d; margin-top:14px; }
+.fh #fh-profile .fa-note:not(:empty) { color:var(--mint); margin-bottom:12px; }
+.fh #fh-profile .fa-balance {
+    padding: 20px 22px; background: #10393f; color: var(--mint);
+    border-radius:12px; margin: 0 0 20px;
+}
+.fh #fh-profile .fa-balance strong { display:block; color:white; font-size:2rem; overflow-wrap:anywhere; }
+.fh #fh-profile :is(.fa-logout,.fa-refresh) { text-align:left; margin-top:8px; }
+.fh #fh-profile .fa-logout { color:#ff958d; }
+.fh #fh-account strong { font-weight:500; color:var(--mint); border-left:1px solid #50545c; padding-left:10px; white-space:nowrap; }
+@media (max-width:760px) {
+    .fh #fh-profile { margin-top:32px; }
+    .fh #fh-profile h2 { font-size:1.35rem; }
+    .fh #fh-account:has(strong) span, .fh #fh-account:has(strong) svg { display:none; }
+    .fh #fh-account strong { border:0; padding:0; }
+    .fh #fh-profile button { min-height:48px; }
+}
+@media (max-width:365px) {
+    .fh #root .fh-brand:has(~ #fh-account strong) { font-size:0; }
+}

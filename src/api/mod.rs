@@ -33,6 +33,7 @@ pub(super) mod bindings_ext;
 
 pub mod app;
 pub mod auth;
+pub mod foghub;
 pub mod host;
 pub mod role;
 pub mod settings;
@@ -44,6 +45,7 @@ pub mod response_streaming;
 pub fn api_service() -> impl HttpServiceFactory {
     web::scope("/api")
         .wrap(from_fn(auth_middleware))
+        .service(foghub::routes())
         .service(services![
             // -- Auth
             auth::login,

@@ -39,6 +39,7 @@ pub async fn create_storage(
 // --- User ---
 #[derive(Clone)]
 pub struct StorageUser {
+    pub foghub_id: Option<u64>,
     pub id: UserId,
     pub name: String,
     pub password: Option<StoragePassword>,
@@ -47,6 +48,7 @@ pub struct StorageUser {
 }
 #[derive(Clone)]
 pub struct StorageUserAdd {
+    pub foghub_id: Option<u64>,
     pub role_id: RoleId,
     pub name: String,
     pub password: Option<StoragePassword>,
@@ -195,16 +197,18 @@ pub trait Storage {
     async fn remove_user(&self, user_id: UserId) -> Result<(), AppError>;
     /// The returned tuple can contain a Vec<UserId> or Vec<StorageUser> if the Storage thinks it's more efficient to query all data directly
     async fn list_users(&self) -> Result<Either<Vec<UserId>, Vec<StorageUser>>, AppError>;
-    async fn any_user_exists(&self) -> Result<bool, AppError>;
+    async fn any_local_user_exists(&self) -> Result<bool, AppError>;
     /// Returns an explicitly specified default user that is used when no login is provided.
     async fn default_user(&self) -> Result<Option<Either<UserId, StorageUser>>, AppError>;
     async fn set_default_user(&self, user_id: Option<UserId>) -> Result<(), AppError>;
 
     // -- Session Tokens --
+    async fn foghub_token(&self, session: SessionToken) -> Result<Option<String>, AppError>;
     async fn create_session_token(
         &self,
         user_id: UserId,
         expires_after: Duration,
+        foghub_token: Option<String>,
     ) -> Result<SessionToken, AppError>;
     async fn remove_session_token(&self, session: SessionToken) -> Result<(), AppError>;
     #[allow(dead_code)]

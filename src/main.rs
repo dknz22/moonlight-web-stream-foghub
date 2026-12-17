@@ -275,6 +275,7 @@ async fn start(config: Config) -> Result<(), anyhow::Error> {
     let app = Data::new(app);
 
     let bind_address = app.config().web_server.bind_address;
+    let foghub = Data::new(crate::api::foghub::FogHub::new()?);
     let server = HttpServer::new({
         let url_path_prefix = config.web_server.url_path_prefix.clone();
         let app = app.clone();
@@ -285,6 +286,7 @@ async fn start(config: Config) -> Result<(), anyhow::Error> {
                 .service(
                     scope(&url_path_prefix)
                         .app_data(app.clone())
+                        .app_data(foghub.clone())
                         .wrap(
                             middleware::DefaultHeaders::new()
                                 .add((

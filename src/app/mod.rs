@@ -171,6 +171,7 @@ impl AppRef {
 }
 
 struct AppInner {
+    provision: tokio::sync::Mutex<()>,
     config: Config,
     storage: Arc<dyn Storage + Send + Sync>,
     app_image_cache: RwLock<HashMap<(UserId, HostId, AppId), Bytes>>,
@@ -184,6 +185,7 @@ pub struct App {
 impl App {
     pub async fn new(config: Config) -> Result<Self, anyhow::Error> {
         let app = AppInner {
+            provision: Default::default(),
             storage: create_storage(config.data_storage.clone()).await?,
             config,
             app_image_cache: Default::default(),
@@ -243,7 +245,8 @@ impl App {
             return Err(AppError::FirstLoginCreateAdminNotSet);
         }
 
-        let any_user_exists = self.inner.storage.any_user_exists().await?;
+        let _lock = self.inner.provision.lock().await;
+        let any_user_exists = self.inner.storage.any_local_user_exists().await?;
         if any_user_exists {
             return Err(AppError::FirstUserAlreadyExists);
         }
@@ -252,6 +255,7 @@ impl App {
 
         let mut user = self
             .add_user_no_auth(StorageUserAdd {
+                foghub_id: None,
                 name: username.clone(),
                 password: Some(StoragePassword::new(&password)?),
                 role_id: admin_role.id(),
@@ -313,6 +317,63 @@ impl App {
         })
     }
 
+    // Never use the first-login admin path or a display name for external identities.
+    pub async fn foghub_login(&self, id: u64, token: String) -> Result<SessionToken, AppError> {
+        let _lock = self.inner.provision.lock().await;
+        let name = format!("foghub:{id}");
+        let mut user = match self.user_by_name(&name).await {
+            Ok(user) => user,
+            Err(AppError::UserNotFound) => {
+                let mut role = self.default_role().await?;
+                if role.ty().await? != RoleType::User {
+                    return Err(AppError::Forbidden);
+                }
+                self.add_user_no_auth(StorageUserAdd {
+                    foghub_id: Some(id),
+                    name,
+                    role_id: role.id(),
+                    password: None,
+                    client_unique_id: format!("fh-{id}"),
+                })
+                .await?
+                .inner
+            }
+            Err(err) => return Err(err),
+        };
+        if user.storage_user().await?.foghub_id != Some(id)
+            || user.role().await?.ty().await? != RoleType::User
+        {
+            return Err(AppError::Forbidden);
+        }
+        self.inner
+            .storage
+            .create_session_token(
+                user.id(),
+                self.config().web_server.session_cookie_expiration,
+                Some(token),
+            )
+            .await
+    }
+
+    pub async fn foghub_credentials(
+        &self,
+        session: SessionToken,
+    ) -> Result<(u64, String), AppError> {
+        let mut user = self.user_by_session(session).await?;
+        let id = user
+            .storage_user()
+            .await?
+            .foghub_id
+            .ok_or(AppError::Unauthorized)?;
+        let token = self
+            .inner
+            .storage
+            .foghub_token(session)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        Ok((id, token))
+    }
+
     pub async fn user_by_auth(&self, auth: UserAuth) -> Result<AuthenticatedUser, AppError> {
         match auth {
             UserAuth::None => {
@@ -372,6 +433,7 @@ impl App {
 
                         let user = self
                             .add_user_no_auth(StorageUserAdd {
+                                foghub_id: None,
                                 role_id: role.id(),
                                 name: username.clone(),
                                 password: None,
@@ -449,13 +511,17 @@ impl App {
             .get_user_by_session_token(session)
             .await?;
 
-        Ok(AuthenticatedUser {
-            inner: User {
-                app: self.new_ref(),
-                id: user_id,
-                cache_storage: user.map(Into::into),
-            },
-        })
+        let mut user = User {
+            app: self.new_ref(),
+            id: user_id,
+            cache_storage: user.map(Into::into),
+        };
+        if user.storage_user().await?.foghub_id.is_some()
+            && user.role().await?.ty().await? != RoleType::User
+        {
+            return Err(AppError::Forbidden);
+        }
+        Ok(AuthenticatedUser { inner: user })
     }
 
     pub async fn all_users(&self, _: Admin) -> Result<Vec<User>, AppError> {

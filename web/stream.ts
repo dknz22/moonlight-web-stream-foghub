@@ -1,4 +1,4 @@
-import { Api, apiGetRole, getApi } from "./api"
+import { Api, apiGetRole, apiAuthenticate } from "./api"
 import { DetailedRole, StreamKeys } from "./api_bindings"
 import { Component } from "./component/index"
 import { SelectComponent } from "./component/input"
@@ -27,7 +27,11 @@ let I = getTranslations(getCurrentLanguage())
 async function startApp() {
     const uniffiInit = uniffiInitAsync()
 
-    const api = await getApi()
+    const api: Api = { host_url: buildUrl("/api"), bearer: null, user: null, role: null }
+    if (!await apiAuthenticate(api)) {
+        location.replace(buildUrl("/#/profile"))
+        return
+    }
 
     const queryParams = new URLSearchParams(location.search)
     let lang = parseLanguageFromQuery(queryParams)

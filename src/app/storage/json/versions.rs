@@ -182,6 +182,7 @@ fn migrate_v2_to_v3(old: V2) -> V3 {
                 (
                     id,
                     V3User {
+                        foghub_id: None,
                         client_unique_id: user.client_unique_id,
                         name: user.name,
                         password: user.password,
@@ -218,6 +219,8 @@ pub struct V3 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct V3User {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foghub_id: Option<u64>,
     pub role_id: u32,
     pub name: String,
     pub password: Option<V2UserPassword>,

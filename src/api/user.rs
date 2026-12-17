@@ -59,6 +59,7 @@ pub async fn add_user(
         .add_user(
             &admin,
             StorageUserAdd {
+                foghub_id: None,
                 name: request.name.clone(),
                 password: Some(StoragePassword::new(&request.password)?),
                 role_id: RoleId(request.role_id),

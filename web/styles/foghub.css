@@ -1,0 +1,125 @@
+body.fh::before { display: none; }
+body.fh:not(.stream) {
+    --mint: #83eace;
+    --panel: #25282f;
+    --muted: #bcbec5;
+    background: #191c21;
+    color: white;
+    margin: 0;
+    padding: env(safe-area-inset-top) 0 0;
+    font: 16px "Segoe UI", system-ui, sans-serif;
+}
+.fh #root { display: block; width: auto; margin: 0; padding: 0; }
+.fh #root [hidden] { display: none !important; }
+.fh #root :is(.fh-bar,.fh-home,.fh-nav) * { text-shadow: none; }
+.fh #root:not([data-page="home"]) .fh-home,
+.fh #root:not([data-page="home"]) .fh-bar,
+.fh #root:not([data-page="catalog"]) .fh-catalog,
+.fh #root:not([data-page="detail"]) #fh-detail,
+.fh #root[data-page="detail"] .fh-nav { display: none; }
+.fh :is(.fh-bar,.fh-nav,.fh-home,.fh-catalog) * { box-sizing: border-box; }
+.fh #root :where(.fh-bar,.fh-home,.fh-nav) :where(button,a), .fh #fh-detail .fh-heading a {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    color: inherit; background: transparent; border: 0; padding: 0; margin: 0;
+    box-shadow: none; transform: none; text-shadow: none; font: inherit; border-radius: 8px; text-decoration: none; cursor: pointer;
+}
+.fh #root svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.fh #root :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.fh .fh-bar, .fh .fh-nav {
+    display: flex; align-items: center; padding: 0 24px; min-height: 60px;
+    background: #24272d; border-bottom: 1px solid #40434b;
+}
+.fh #root .fh-brand { font-size: 21px; font-weight: 600; }
+.fh .fh-brand i { background: url(../resources/foghub/foghub.png) center/contain no-repeat; width: 29px; height: 30px; }
+.fh #root .fh-launch { margin: 0 auto 0 14px; color: var(--mint); font-weight: 500; min-height: 40px; }
+.fh .fh-launch:before { content: ""; height: 26px; width: 34px; border-left: 1px solid #575960; background: var(--mint); mask: linear-gradient(black,black) left/1px 100% no-repeat,url(../resources/foghub/foghub_launcher.svg) right center/20px no-repeat; }
+.fh #root #fh-account { border: 1px solid #51565e; min-height: 40px; padding: 0 12px; font-size: 14px; margin-right: 8px; }
+.fh #fh-account span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 16ch; }
+.fh #fh-account svg { color: var(--mint); }
+.fh #root :is(#fh-settings,#fh-book) { width: 52px; height: 48px; }
+.fh #fh-settings:after, .fh #fh-book:after { content: ""; width: 28px; height: 28px; background: center/contain no-repeat url(../resources/foghub/foghub_book.svg); }
+.fh #fh-settings:after { background-image: url(../resources/foghub/settings.svg); width: 24px; }
+.fh #root :is(.fh-nav,.fh-bar) :is(a,button):hover { background-color: #ffffff0a; color: var(--mint); }
+.fh .fh-home, .fh #fh-detail { padding: 28px 40px; }
+.fh .fh-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 30px; }
+.fh #root h1 { font: 700 2rem/1.25 "Segoe UI", system-ui, sans-serif; color: white; margin: 0; text-align: left; }
+.fh #root .fh-home .fh-primary {
+    background: var(--mint); color: #15252a; font-size: 14px; font-weight: 600;
+    padding: 0 16px; min-height: 40px; white-space: nowrap; gap: 5px;
+}
+.fh #root .fh-home .fh-primary:hover { background: #a4f6df; }
+.fh #root #fh-add:disabled { cursor: default; opacity: .6; }
+.fh .fh-empty, .fh .fh-soon, .fh #fh-progress {
+    display: flex; align-items: center; flex-direction: column; justify-content: center;
+    text-align: center; min-height: max(280px, calc(100dvh - 260px)); color: var(--muted);
+}
+.fh .fh-home:has(.host-element, #fh-progress:not([hidden])) .fh-empty { display: none; }
+.fh .fh-art { width: 170px; height: 98px; background: url(../resources/foghub/foghub_workstation.svg) center/cover no-repeat; border-radius: 12px; }
+.fh .fh-empty h2 { font-size: 1.35rem; font-weight: 600; margin: 14px 0 20px; color: white; }
+.fh .fh-empty p { font-size: 14px; max-width: 44ch; margin: 16px auto; }
+.fh #fh-hosts .host-list { display: grid; grid-template-columns: repeat(auto-fill,280px); gap: 20px; align-items: start; padding: 0; margin: 0; justify-content: start; }
+.fh #fh-hosts .host-element { display: block; width: 100%; margin: 0; padding: 0; list-style: none; background: none; border: 0; box-shadow: none; transform: none; }
+.fh #fh-hosts .host-element>div {
+    width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0;
+    background: var(--panel); border: 1px solid #494d55; border-radius: 10px;
+    padding: 8px 16px 14px; overflow: hidden; text-align: left; cursor: pointer;
+}
+.fh #fh-hosts .host-element>div:is(:hover,:focus-visible) { border-color: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); outline: none; }
+.fh #fh-hosts .host-element>div:before { content: ""; background: url(../resources/foghub/foghub_workstation.svg) center/contain no-repeat; height: 86px; }
+.fh #fh-hosts .host-name { color: white; font: 600 19px/1.4 "Segoe UI",system-ui,sans-serif; text-align: left; margin: 0 -16px; padding: 12px 16px 4px; max-width: none; border-top: 1px solid #353941; overflow-wrap: anywhere; white-space: normal; }
+.fh .fh-status,.fh .fh-host-action { font-size: 14px; color: var(--muted); }
+.fh .fh-status:before { content: ""; display: inline-block; height: 9px; width: 9px; border-radius: 50%; background: #959ba4; margin-right: 7px; }
+.fh .online:before { background: var(--mint); }
+.fh .fh-host-action { margin-top: 12px; border-top: 1px solid #40434b; padding-top: 10px; }
+.fh .online + .fh-host-action { padding: 8px; border: 1px solid; border-radius: 8px; text-align: center; color: var(--mint); }
+.fh .fh-nav { background: #1b1d22; min-height: 52px; }
+.fh #root .fh-nav a { position: relative; height: 52px; min-width: 148px; color: var(--muted); border-radius: 0; font-size: 17px; }
+.fh #root .fh-nav .fh-back { min-width: 48px; color: white; }
+.fh #root .fh-nav [aria-current] { color: var(--mint); }
+.fh .fh-nav [aria-current]:after { content: ""; position: absolute; bottom: 0; width: 70%; height: 3px; background: currentColor; }
+.fh .fh-catalog { padding: 28px 32px; min-height: calc(100dvh - 54px); background: #1b1d22; box-sizing: border-box; }
+.fh #root .fh-catalog h1 { outline: none; }
+.fh #root .fh-soon svg { width: 48px; height: 48px; color: var(--mint); margin-bottom: 16px; stroke-width: 1.2; }
+.fh #root #fh-detail .fh-heading a { color: var(--mint); min-height: 44px; }
+.fh #modal-overlay.modal-disabled { display: none; }
+.fh #modal-parent { color: white; width: min(460px, calc(100% - 32px)); box-shadow: 0 16px 54px #0005; background: var(--panel); border: 1px solid #50545c; border-radius: 14px; max-width: 460px; max-height: 80dvh; overflow: auto; margin: 8dvh auto; font-size: 16px; box-sizing: border-box; }
+.fh #modal-parent * { text-shadow: none; box-shadow: none; }
+.fh #modal-parent :is(h2,h3) { margin: 0 0 20px; font-size: 21px; color: white; }
+.fh #modal-parent .input-div { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.fh #modal-parent input:not([type=file]) { background: #1b1d22; color: white; border: 1px solid #50545c; border-radius: 8px; max-width: none; width: 100%; margin: 0; padding: 10px; font: inherit; font-size: 16px; box-sizing: border-box; }
+.fh #modal-parent :focus-visible { outline: 2px solid var(--mint); }
+.fh #modal-parent :is(.file-button,button) { cursor: pointer; color: white; transform: none; background: #343840; border: 1px solid #50545c; padding: 10px 16px; font: inherit; border-radius: 8px; margin: 0 8px 0 0; }
+.fh #modal-parent .file-button { justify-self: start; color: var(--mint); }
+.fh #modal-parent :is(.file-button,button):hover { border-color: var(--mint); }
+.fh #fh-detail .input-div { flex-wrap: wrap; gap: 6px; }
+.fh #fh-detail :is(input,select) { max-width: 100%; box-sizing: border-box; }
+.fh #modal-parent button[type=submit] { background: var(--mint); color: #15252a; }
+@media (min-width: 761px) {
+    .fh #root[data-page=home] .fh-nav, .fh #root .fh-nav [data-tab=home], .fh .fh-nav [data-tab] svg { display: none; }
+}
+@media (max-width: 760px) {
+    .fh #root:not([data-page=detail]) { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+    .fh .fh-bar { padding: 0 8px 0 14px; flex-wrap: wrap; }
+    .fh #root .fh-brand { margin-right: auto; font-size: 18px; gap: 4px; }
+    .fh #root .fh-launch, .fh #root .fh-nav .fh-back { display: none; }
+    .fh #root #fh-account { margin: 0; border: none; padding: 0 6px; min-height: 48px; }
+    .fh #fh-account span { max-width: 9ch; }
+    .fh #root :is(#fh-settings,#fh-book) { width: 48px; }
+    .fh .fh-home,.fh .fh-catalog,.fh #fh-detail { padding: 16px; min-height: 0; }
+    .fh .fh-heading { margin-bottom: 16px; }
+    .fh #root h1 { font-size: 1.35rem; }
+    .fh #root .fh-home .fh-primary { min-height: 48px; padding: 0 10px; }
+    .fh #root #fh-add { font-size: 13px; }
+    .fh #fh-hosts .host-list { grid-template-columns: minmax(0,1fr); gap: 14px; }
+    .fh .fh-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; border-top: 1px solid #40434b; padding: 0 0 env(safe-area-inset-bottom); }
+    .fh #root .fh-nav a { flex: 1; min-width: 0; flex-direction: column; font-size: clamp(10px,3vw,14px); gap: 5px; height: 66px; }
+    .fh .fh-nav [aria-current]:after { top: 0; height: 2px; }
+    .fh .fh-art { display: none; }
+    .fh .fh-empty h2 { font-size: 18px; font-weight: 400; }
+    .fh .fh-empty p { font-size: 13px; }
+    .fh .fh-catalog { background: transparent; }
+}
+@media (max-width: 365px) {
+    .fh #root #fh-add { font-size: 0; gap: 0; width: 48px; }
+    .fh #fh-account svg { display: none; }
+}

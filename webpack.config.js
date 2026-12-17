@@ -52,7 +52,7 @@ export default {
             template: './web/index.html',
             chunks: ['index'],
             scriptLoading: 'blocking',
-            favicon: "./web/resources/moonlight.svg"
+            favicon: "./web/resources/foghub/foghub.png"
         }),
         new HtmlWebpackPlugin({
             filename: 'stream.html',

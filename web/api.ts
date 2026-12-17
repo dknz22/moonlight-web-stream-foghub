@@ -122,6 +122,7 @@ function buildRequest(api: Api, endpoint: string, method: string, init?: ApiFetc
     }
 
     const headers: any = {};
+    if (location.pathname.endsWith("/admin.html")) headers["X-Moonlight-Admin"] = "1"
 
     if (api.bearer) {
         headers["Authorization"] = `Bearer ${api.bearer}`;

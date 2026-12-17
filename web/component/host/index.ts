@@ -1,3 +1,4 @@
+import { fogLabels } from "../../locales/foghub"
 import { DetailedHost, DetailedUser, UndetailedHost } from "../../api_bindings"
 import { Api, apiDeleteHost, apiGetHost, isDetailedHost, apiPostPair, apiWakeUp, apiGetUser, apiPatchHost } from "../../api"
 import { Component, ComponentEvent } from "../index"
@@ -5,7 +6,6 @@ import { getCurrentLanguage, getTranslations } from "../../i18n"
 import { setContextMenu } from "../context_menu"
 import { showNotification } from "../notification"
 import { showMessage } from "../modal/index"
-import { HOST_IMAGE, HOST_OVERLAY_LOCK, HOST_OVERLAY_NONE, HOST_OVERLAY_OFFLINE } from "../../resources/index"
 
 export type HostEventListener = (event: ComponentEvent<Host>) => void
 
@@ -18,8 +18,8 @@ export class Host implements Component {
 
     private divElement: HTMLDivElement = document.createElement("div")
 
-    private imageElement: HTMLImageElement = document.createElement("img")
-    private imageOverlayElement: HTMLImageElement = document.createElement("img")
+    private status = document.createElement("span")
+    private action = document.createElement("span")
     private nameElement: HTMLElement = document.createElement("p")
 
     constructor(api: Api, hostId: number, host: UndetailedHost | DetailedHost | null) {
@@ -28,20 +28,18 @@ export class Host implements Component {
         this.hostId = hostId
         this.cache = host
 
-        // Configure image
-        this.imageElement.classList.add("host-image")
-        this.imageElement.src = HOST_IMAGE
-
-        // Configure image overlay
-        this.imageOverlayElement.classList.add("host-image-overlay")
-
-        // Configure name
         this.nameElement.classList.add("host-name")
 
         // Append elements
-        this.divElement.appendChild(this.imageElement)
-        this.divElement.appendChild(this.imageOverlayElement)
-        this.divElement.appendChild(this.nameElement)
+        this.divElement.append(this.nameElement, this.status, this.action)
+        this.divElement.tabIndex = 0
+        this.divElement.setAttribute("role", "button")
+        this.divElement.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault()
+                this.divElement.click()
+            }
+        })
 
         this.divElement.addEventListener("click", this.onClick.bind(this))
         this.divElement.addEventListener("contextmenu", this.onContextMenu.bind(this))
@@ -286,14 +284,12 @@ export class Host implements Component {
 
         // Update Elements
         this.nameElement.innerText = this.cache.name
-
-        if (this.cache.server_state == null) {
-            this.imageOverlayElement.src = HOST_OVERLAY_OFFLINE
-        } else if (this.cache.paired != "Paired") {
-            this.imageOverlayElement.src = HOST_OVERLAY_LOCK
-        } else {
-            this.imageOverlayElement.src = HOST_OVERLAY_NONE
-        }
+        const labels = fogLabels()
+        const online = this.cache.server_state != null
+        this.status.className = online ? "fh-status online" : "fh-status"
+        this.status.textContent = online ? labels.online : labels.offline
+        this.action.className = "fh-host-action"
+        this.action.textContent = online ? (this.cache.paired === "Paired" ? labels.open : labels.pair) : labels.local
     }
 
     mount(parent: HTMLElement): void {

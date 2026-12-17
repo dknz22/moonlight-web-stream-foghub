@@ -19,6 +19,15 @@ use crate::app::{
 };
 
 pub const COOKIE_SESSION_TOKEN_NAME: &str = "mlSession";
+pub const FOG_COOKIE: &str = "fhSession";
+
+fn session_cookie(req: &HttpRequest) -> &'static str {
+    if req.headers().contains_key("x-moonlight-admin") {
+        COOKIE_SESSION_TOKEN_NAME
+    } else {
+        FOG_COOKIE
+    }
+}
 
 impl FromRequest for UserAuth {
     type Error = AppError;
@@ -35,6 +44,12 @@ fn extract_user_auth(req: &HttpRequest) -> Result<UserAuth, AppError> {
         Some(value) => value,
     };
 
+    // An authenticated FogHub browser must not inherit a reverse-proxy identity.
+    if session_cookie(req) == FOG_COOKIE
+        && let Some(cookie) = req.cookie(FOG_COOKIE)
+    {
+        return Ok(UserAuth::Session(SessionToken::decode(cookie.value())?));
+    }
     if let Some(header_auth) = &app.config().web_server.forwarded_header
         && let Some(username) = req.headers().get(&header_auth.username_header)
     {
@@ -59,7 +74,7 @@ fn extract_user_auth(req: &HttpRequest) -> Result<UserAuth, AppError> {
         let token = SessionToken::decode(token_str)?;
 
         Ok(UserAuth::Session(token))
-    } else if let Some(cookie) = req.cookie(COOKIE_SESSION_TOKEN_NAME) {
+    } else if let Some(cookie) = req.cookie(session_cookie(req)) {
         // Look for cookie
         let token = SessionToken::decode(cookie.value())?;
 
@@ -159,8 +174,13 @@ async fn logout(app: Data<App>, auth: UserAuth, req: HttpRequest) -> Result<Http
 
     let mut response = HttpResponse::Ok().finish();
 
-    if req.cookie(COOKIE_SESSION_TOKEN_NAME).is_some() {
-        response.add_removal_cookie(&build_cookie(&app, Duration::ZERO, ""))?;
+    if req.cookie(session_cookie(&req)).is_some() {
+        response.add_removal_cookie(&named_cookie(
+            &app,
+            session_cookie(&req),
+            Duration::ZERO,
+            "",
+        ))?;
     }
 
     Ok(response)
@@ -174,21 +194,38 @@ pub async fn auth_middleware(
         return Err(AppError::AppDestroyed.into());
     };
 
+    let name = session_cookie(req.request());
     let mut response = next.call(req).await?;
     if let Some(err) = response.response().error()
         && let Some(AppError::SessionTokenNotFound) = err.as_error::<AppError>()
     {
-        response
-            .response_mut()
-            .add_removal_cookie(&build_cookie(&app, Duration::ZERO, ""))?;
+        response.response_mut().add_removal_cookie(&named_cookie(
+            &app,
+            name,
+            Duration::ZERO,
+            "",
+        ))?;
     }
 
     Ok(response)
 }
 
 pub fn build_cookie<'a>(app: &'a App, expiration: Duration, session_str: &'a str) -> Cookie<'a> {
-    Cookie::build(COOKIE_SESSION_TOKEN_NAME, session_str)
-        .path(&app.config().web_server.url_path_prefix)
+    named_cookie(app, COOKIE_SESSION_TOKEN_NAME, expiration, session_str)
+}
+
+pub fn named_cookie<'a>(
+    app: &'a App,
+    name: &'static str,
+    expiration: Duration,
+    session_str: &'a str,
+) -> Cookie<'a> {
+    Cookie::build(name, session_str)
+        .path(if app.config().web_server.url_path_prefix.is_empty() {
+            "/"
+        } else {
+            &app.config().web_server.url_path_prefix
+        })
         .same_site(SameSite::Strict)
         .http_only(true) // not accessible via js
         .secure(app.config().web_server.session_cookie_secure)

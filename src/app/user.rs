@@ -78,7 +78,7 @@ impl User {
         self.id
     }
 
-    async fn storage_user(&mut self) -> Result<Arc<StorageUser>, AppError> {
+    pub(super) async fn storage_user(&mut self) -> Result<Arc<StorageUser>, AppError> {
         if let Some(storage) = self.cache_storage.as_ref() {
             return Ok(storage.clone());
         }
@@ -166,6 +166,9 @@ impl User {
     }
 
     pub async fn authenticate(mut self, auth: &UserAuth) -> Result<AuthenticatedUser, AppError> {
+        if self.storage_user().await?.foghub_id.is_some() && !matches!(auth, UserAuth::Session(_)) {
+            return Err(AppError::Forbidden);
+        }
         match auth {
             UserAuth::None if self.is_default_user().await? => {
                 Ok(AuthenticatedUser { inner: self })
@@ -279,7 +282,7 @@ impl AuthenticatedUser {
 
         let token = app
             .storage
-            .create_session_token(self.id, expiration)
+            .create_session_token(self.id, expiration, None)
             .await?;
 
         Ok(token)

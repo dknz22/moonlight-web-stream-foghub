@@ -1,9 +1,9 @@
 {
-  "name": "Moonlight Web",
-  "short_name": "Moonlight",
+  "name": "FogHub Cloud Play",
+  "short_name": "FogHub",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#303030",
-  "theme_color": "#000000",
+  "background_color": "#191c21",
+  "theme_color": "#24272d",
   "icons": []
 }

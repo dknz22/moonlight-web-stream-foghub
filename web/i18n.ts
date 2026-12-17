@@ -1,3 +1,4 @@
+import { ru } from "./locales/ru"
 import { en, type Translations } from "./locales/en"
 import { zhCN } from "./locales/zh-CN"
 import { ptBR } from "./locales/pt-BR"
@@ -5,7 +6,7 @@ import { frFr } from "./locales/fr-FR"
 import { koKR } from "./locales/ko-KR"
 import { jaJP } from "./locales/ja-JP"
 
-export type Language = "en" | "zh-CN" | "pt-BR" | "fr-FR" | "ko-KR" | "ja-JP"
+export type Language = "ru" | "en" | "zh-CN" | "pt-BR" | "fr-FR" | "ko-KR" | "ja-JP"
 
 // Translations is defined in locales/en.ts (the canonical locale).
 // Adding a new locale requires: (1) create web/locales/<code>.ts implementing
@@ -13,6 +14,7 @@ export type Language = "en" | "zh-CN" | "pt-BR" | "fr-FR" | "ko-KR" | "ja-JP"
 export type { Translations }
 
 const locales: Record<Language, Translations> = {
+    "ru": ru,
     "en": en,
     "zh-CN": zhCN,
     "pt-BR": ptBR,
@@ -26,6 +28,7 @@ export function getTranslations(language: Language): Translations {
 }
 
 export function normalizeLanguage(language: unknown): Language {
+    if (language === "ru") return "ru"
     if (language === "zh" || language === "zh-CN" || language === "zh_CN") {
         return "zh-CN"
     }
@@ -51,7 +54,7 @@ function getStoredSettings(): Record<string, unknown> | null {
 }
 
 export function getCurrentLanguage(): Language {
-    return normalizeLanguage(getStoredSettings()?.language)
+    return normalizeLanguage(getStoredSettings()?.language ?? (document.body?.classList.contains("fh") ? "ru" : "en"))
 }
 
 export function hasStoredLanguage(): boolean {
@@ -81,6 +84,7 @@ export function adoptRoleDefaultLanguage(roleDefaultSettings: { language?: unkno
 
 export function getLanguageOptions(): Array<{ value: Language, name: string }> {
     return [
+        { value: "ru", name: "Русский" },
         { value: "en", name: "English" },
         { value: "zh-CN", name: "中文" },
         { value: "pt-BR", name: "Português (Brasil)" },
