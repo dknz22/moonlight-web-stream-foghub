@@ -149,7 +149,9 @@ export class Stream implements Component {
         // Stream Stats
         this.stats = new StreamStats(this.logger)
 
-        this.startConnection()
+        this.startConnection().catch(() => {
+            this.debugLog("Stream connection failed", { type: "fatal" })
+        })
     }
 
     private debugLog(message: string, additional?: LogMessageInfo) {

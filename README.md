@@ -1,5 +1,15 @@
 
-# Moonlight Web
+# FogHub Web
+
+Веб-клиент FogHub Cloud Play на базе Moonlight Web. Для размещения на отдельном поддомене см. **[установку на Linux с Apache и HTTPS](deploy/linux/README.md)**. В инструкции есть сборка из исходников, systemd, WebSocket, порты WebRTC, проверка и откат.
+
+Для разработки см. [карту проекта](FOGHUB_HANDOFF.md) и [руководство по сборке и выпуску](FOGHUB_RELEASE.md). Сервер и интерфейс FogHub собираются вместе. Готовые пакеты оригинального Moonlight Web не содержат интеграцию FogHub.
+
+Чтобы передать сборку администратору, отправь коммит в ветку и открой [GitHub Actions → CI](https://github.com/dknz22/moonlight-web-stream-foghub/actions/workflows/ci.yml). После успешной сборки скачай **foghub-web-linux-x86_64** в разделе **Artifacts**. Тег для этого не нужен.
+
+Ниже сохранена документация оригинального проекта Moonlight Web.
+
+## Moonlight Web
 An unofficial [Moonlight Client](https://moonlight-stream.org/) allowing you to stream your pc to the Web.
 It hosts a Web Server which will forward [Sunshine](https://docs.lizardbyte.dev/projects/sunshine/latest/) traffic to a Browser using the [WebRTC Api](https://webrtc.org/).
 

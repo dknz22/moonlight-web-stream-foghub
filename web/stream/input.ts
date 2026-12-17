@@ -931,9 +931,34 @@ export class StreamInput {
         return actuators
     }
 
-    // TODO: look at the controller code again
-    private gamepads: Array<{ gamepadIndex: number, oldState: GamepadState } | null> = []
+    private gamepads: Array<{ gamepadIndex: number | null, oldState: GamepadState } | null> = []
     private gamepadRumbleInterval: number | null = null
+
+    private reserveGamepad(gamepadIndex: number | null): number | null {
+        const free = this.gamepads.indexOf(null)
+        const id = free === -1 ? this.gamepads.length : free
+        // The Moonlight controller mask has 16 bits, including the on-screen pad.
+        if (id >= 16) return null
+        this.gamepads[id] = { gamepadIndex, oldState: emptyGamepadState() }
+        return id
+    }
+
+    connectScreenPad(): number | null {
+        if (!this.connected || !this.controlStream) return null
+        const id = this.reserveGamepad(null)
+        if (id === null) return null
+        this.sendControllerAdd(id, { ...SUPPORTED_BUTTONS, special: false }, {
+            analogTriggers: false, rumble: false, triggerRumble: false, touchpad: false,
+            accel: false, gyro: false, batteryState: false, rgbLed: false, dualTouchpad: false
+        })
+        return id
+    }
+
+    disconnectScreenPad(id: number) {
+        if (this.gamepads[id]?.gamepadIndex !== null) return
+        this.sendControllerRemove(id)
+        this.gamepads[id] = null
+    }
 
     onGamepadConnect(gamepad: Gamepad) {
         if (!this.connected) {
@@ -945,18 +970,8 @@ export class StreamInput {
             return
         }
 
-        let id = -1
-        for (let i = 0; i < this.gamepads.length; i++) {
-            if (this.gamepads[i] == null) {
-                this.gamepads[i] = { gamepadIndex: gamepad.index, oldState: emptyGamepadState() }
-                id = i
-                break
-            }
-        }
-        if (id == -1) {
-            id = this.gamepads.length
-            this.gamepads.push({ gamepadIndex: gamepad.index, oldState: emptyGamepadState() })
-        }
+        const id = this.reserveGamepad(gamepad.index)
+        if (id === null) return
 
         // Start Rumble interval
         if (this.gamepadRumbleInterval == null) {
@@ -964,7 +979,7 @@ export class StreamInput {
         }
 
         // Reset rumble
-        this.gamepadRumbleCurrent[0] = { lowFrequencyMotor: 0, highFrequencyMotor: 0, leftTrigger: 0, rightTrigger: 0 }
+        this.gamepadRumbleCurrent[gamepad.index] = { lowFrequencyMotor: 0, highFrequencyMotor: 0, leftTrigger: 0, rightTrigger: 0 }
 
         let capabilities: ControllerCapabilities = {
             analogTriggers: false,
@@ -1001,7 +1016,7 @@ export class StreamInput {
             }
         }
 
-        this.sendControllerAdd(this.gamepads.length - 1, SUPPORTED_BUTTONS, capabilities)
+        this.sendControllerAdd(id, SUPPORTED_BUTTONS, capabilities)
 
         if (gamepad.mapping != "standard") {
             showNotification(`Unable to read values of gamepad with mapping ${gamepad.mapping}`, "warn")
@@ -1010,12 +1025,13 @@ export class StreamInput {
     onGamepadDisconnect(event: GamepadEvent) {
         const index = this.gamepads.findIndex(value => value?.gamepadIndex == event.gamepad.index)
         if (index != -1) {
-            const id = this.gamepads[index]?.gamepadIndex
-            if (id != null) {
-                this.sendControllerRemove(id)
-            }
-
+            this.sendControllerRemove(index)
             this.gamepads[index] = null
+            delete this.gamepadRumbleCurrent[event.gamepad.index]
+            if (this.gamepadRumbleInterval !== null && !this.gamepads.some(pad => pad?.gamepadIndex != null)) {
+                clearInterval(this.gamepadRumbleInterval)
+                this.gamepadRumbleInterval = null
+            }
         }
     }
 
@@ -1031,8 +1047,8 @@ export class StreamInput {
 
         for (let gamepadId = 0; gamepadId < this.gamepads.length; gamepadId++) {
             const oldGamepadState = this.gamepads[gamepadId]
-            if (oldGamepadState == null) {
-                return
+            if (oldGamepadState?.gamepadIndex == null) {
+                continue
             }
             const gamepad = navigator.getGamepads()[oldGamepadState.gamepadIndex]
             if (!gamepad) {

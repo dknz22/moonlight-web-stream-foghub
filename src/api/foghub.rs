@@ -1,4 +1,9 @@
 //! FogHub credentials and second-factor challenges stay on the server.
+// Forward the complete Actix response (including status and headers) on upstream errors.
+#![allow(clippy::result_large_err)]
+mod member;
+mod rental;
+pub(crate) use rental::stream_client;
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -28,6 +33,7 @@ pub struct FogHub {
     client: reqwest::Client,
     base: String,
     pending: Mutex<HashMap<SessionToken, Challenge>>,
+    rentals: rental::Guards,
 }
 
 impl FogHub {
@@ -40,6 +46,7 @@ impl FogHub {
                 .build()?,
             base: BASE.to_owned(),
             pending: Mutex::default(),
+            rentals: Default::default(),
         })
     }
 
@@ -59,11 +66,20 @@ impl FogHub {
         } else {
             request
         };
+        Self::response(request, path).await
+    }
+
+    async fn response(request: reqwest::RequestBuilder, path: &str) -> Result<Value, HttpResponse> {
         let mut res = request.send().await.map_err(|_| unavailable())?;
         let status = res.status().as_u16();
         let mut data = Vec::new();
         while let Some(chunk) = res.chunk().await.map_err(|_| unavailable())? {
-            if data.len() + chunk.len() > 256 * 1024 {
+            let limit = if path == "pc" {
+                8 * 1024 * 1024
+            } else {
+                256 * 1024
+            };
+            if data.len() + chunk.len() > limit {
                 return Err(unavailable());
             }
             data.extend_from_slice(&chunk);
@@ -88,7 +104,13 @@ impl FogHub {
                 )
             });
         Err(match status {
-            401 | 403 if path == "me" => {
+            401 if path == "login" => HttpResponse::Unauthorized().finish(),
+            403 if path == "login" => HttpResponse::Forbidden().finish(),
+            404 if path == "login" => unavailable(),
+            400 | 409 | 422 if path == "login" => {
+                HttpResponse::UnprocessableEntity().json(json!({"field":field,"status":status}))
+            }
+            401 | 403 if matches!(path, "me" | "pc" | "member") => {
                 if status == 401 {
                     HttpResponse::Unauthorized().finish()
                 } else {
@@ -189,7 +211,10 @@ async fn submit(
                 app.delete_session(key).await?;
             }
             if let Some(key) = challenge {
-                hub.pending.lock().unwrap().remove(&key);
+                hub.pending
+                    .lock()
+                    .expect("FogHub challenge lock poisoned")
+                    .remove(&key);
             }
             let mut response = HttpResponse::Ok().finish();
             for name in [FOG_COOKIE, CHALLENGE] {
@@ -203,7 +228,7 @@ async fn submit(
         Action::Confirm { code }
             if !code.is_empty() && code.bytes().all(|c| c.is_ascii_digit()) =>
         {
-            let pending = hub.pending.lock().unwrap();
+            let pending = hub.pending.lock().expect("FogHub challenge lock poisoned");
             let Some(item) = challenge
                 .and_then(|key| pending.get(&key))
                 .filter(|item| item.deadline > Instant::now())
@@ -249,7 +274,10 @@ async fn submit(
             if matches!(response.status().as_u16(), 410 | 429)
                 && let Some(key) = challenge
             {
-                hub.pending.lock().unwrap().remove(&key);
+                hub.pending
+                    .lock()
+                    .expect("FogHub challenge lock poisoned")
+                    .remove(&key);
             }
             return Ok(response);
         }
@@ -267,7 +295,7 @@ async fn submit(
         }
         let ttl = Duration::from_secs(seconds);
         let key = SessionToken::new()?;
-        let mut pending = hub.pending.lock().unwrap();
+        let mut pending = hub.pending.lock().expect("FogHub challenge lock poisoned");
         pending.retain(|id, item| item.deadline > Instant::now() && Some(*id) != challenge);
         if pending.len() >= 1024 {
             return Ok(HttpResponse::TooManyRequests().finish());
@@ -301,7 +329,11 @@ async fn submit(
         return Ok(unavailable());
     }
     if let Some(key) = challenge {
-        let item = hub.pending.lock().unwrap().remove(&key);
+        let item = hub
+            .pending
+            .lock()
+            .expect("FogHub challenge lock poisoned")
+            .remove(&key);
         if path == "login-2fa" && item.is_none_or(|v| v.deadline <= Instant::now()) {
             return Ok(HttpResponse::Gone().finish());
         }
@@ -343,10 +375,219 @@ async fn me(app: Data<App>, hub: Data<FogHub>, req: HttpRequest) -> Result<HttpR
     }
 }
 
+#[derive(Deserialize)]
+struct Catalog {
+    kind: String,
+    #[serde(default)]
+    mode: u8,
+    #[serde(default)]
+    page: u32,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    id: u64,
+}
+
+const PC_BASE: &str = "https://foghub.ru/gamer/pc";
+const PC_FIELDS: &str = "id,name,merchant,status,status_text,region,region_name,gpu,cpu,ping,price,rating_total,resolution_text,virtual_display,microphone,streaming_microphone,booking.enabled";
+
+fn pc_request(hub: &FogHub, game: u64, page: u32, stable: bool) -> reqwest::RequestBuilder {
+    let mut request = hub
+        .client
+        .get(PC_BASE)
+        .query(&[("page", page), ("per-page", 100)]);
+    if stable {
+        request = request.query(&[("sort", "id")]);
+    }
+    if game == 0 {
+        request.query(&[("fields", PC_FIELDS)])
+    } else {
+        request.query(&[("gameId", game)]).query(&[
+            ("expand", "games"),
+            (
+                "fields",
+                &format!("{PC_FIELDS},games.game_id,games.launcher_type"),
+            ),
+        ])
+    }
+}
+
+async fn pc_response(request: reqwest::RequestBuilder, game: u64) -> HttpResponse {
+    let mut body = match FogHub::response(request, "pc").await {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    // The upstream expansion includes every installed title on each PC.
+    if let Some(items) = body["items"].as_array_mut() {
+        for pc in items {
+            if let Some(games) = pc.as_object_mut().and_then(|row| row.remove("games"))
+                && let Some(title) = games
+                    .as_array()
+                    .and_then(|list| list.iter().find(|g| g["game_id"] == game))
+            {
+                pc["launcher"] = title["launcher_type"].clone();
+            }
+        }
+    }
+    HttpResponse::Ok()
+        .insert_header(("Cache-Control", "no-store"))
+        .json(body)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+enum Favorite {
+    List { game: u64, page: u32, stable: bool },
+    Read { id: u64 },
+    Save { id: u64, comment: String },
+    Remove { id: u64 },
+}
+
+async fn favorite(
+    app: Data<App>,
+    hub: Data<FogHub>,
+    req: HttpRequest,
+    input: Json<Favorite>,
+) -> Result<HttpResponse, Error> {
+    let Some(key) = cookie_id(&req, FOG_COOKIE) else {
+        return Ok(HttpResponse::Unauthorized().finish());
+    };
+    let (_, token) = app.foghub_credentials(key).await?;
+    let post = || hub.client.post(format!("{PC_BASE}/favorite"));
+    let (request, field, expected) = match input.into_inner() {
+        Favorite::List { game, page, stable } if page > 0 => {
+            let request = pc_request(&hub, game, page, stable)
+                .query(&[("mode", 4)])
+                .bearer_auth(token);
+            return Ok(pc_response(request, game).await);
+        }
+        Favorite::Read { id } if id > 0 => (
+            hub.client
+                .get(format!("{PC_BASE}/view"))
+                .query(&[("id", id)]),
+            "favorite_comment",
+            Some(id),
+        ),
+        Favorite::Save { id, comment } if id > 0 && comment.chars().count() <= 200 => (
+            post().json(&json!({"id":id,"comment":comment})),
+            "comment",
+            None,
+        ),
+        Favorite::Remove { id } if id > 0 => (
+            post().json(&json!({"id":id,"remove":true})),
+            "comment",
+            None,
+        ),
+        _ => return Ok(HttpResponse::BadRequest().finish()),
+    };
+    let data = match FogHub::response(request.bearer_auth(token), "pc").await {
+        Ok(data) => data,
+        Err(response) => return Ok(response),
+    };
+    if data["result"] != "success"
+        || !data["is_favorite"].is_boolean()
+        || expected.is_some_and(|id| data["pc"]["id"] != id)
+        || !(data[field].is_null() || data[field].is_string())
+    {
+        return Ok(unavailable());
+    }
+    Ok(HttpResponse::Ok()
+        .insert_header(("Cache-Control", "no-store"))
+        .json(
+            json!({"saved":data["is_favorite"], "note":data[field].as_str().unwrap_or_default()}),
+        ))
+}
+
+async fn catalog(hub: Data<FogHub>, query: web::Query<Catalog>) -> HttpResponse {
+    let get = |path: &str| hub.client.get(format!("https://foghub.ru/gamer/{path}"));
+    let Catalog {
+        kind,
+        mode,
+        page,
+        q,
+        id,
+    } = query.into_inner();
+    let request = match kind.as_str() {
+        "games" if mode <= 11 && page > 0 && q.len() <= 512 => {
+            if mode == 0 && !q.is_empty() {
+                if q.trim().chars().count() < 3 {
+                    return HttpResponse::BadRequest().finish();
+                }
+                get("game/search")
+                    .query(&[("q", q)])
+                    .query(&[("page", page)])
+            } else {
+                let request = get("game").query(&[
+                    ("mode", u32::from(mode)),
+                    ("page", page),
+                    ("per-page", 24),
+                ]);
+                if q.is_empty() {
+                    request
+                } else {
+                    request.query(&[("name", q)])
+                }
+            }
+        }
+        "game" if id > 0 => get("game/view").query(&[("id", id)]),
+        "computers" if page > 0 => {
+            return pc_response(pc_request(&hub, id, page, mode == 1), id).await;
+        }
+        "library" if id > 0 => {
+            let fields = format!(
+                "{PC_FIELDS},games.game_id,games.name,games.url_capsule_image,games.launcher_type"
+            );
+            let request = get("pc/view")
+                .query(&[("id", id)])
+                .query(&[("expand", "games"), ("fields", &fields)]);
+            return match FogHub::response(request, "pc").await {
+                Ok(body) if body["pc"]["id"] == id => HttpResponse::Ok().json(&body["pc"]),
+                Ok(_) => unavailable(),
+                Err(response) => response,
+            };
+        }
+        _ => return HttpResponse::BadRequest().finish(),
+    };
+    match FogHub::response(request, "catalog").await {
+        Ok(body) => HttpResponse::Ok().json(body),
+        Err(response) => response,
+    }
+}
+
 pub fn routes() -> impl HttpServiceFactory {
+    use super::stream::{
+        web_socket::web_socket_stream,
+        webrtc::{webrtc_middleware, webrtc_options, webrtc_post},
+    };
     web::scope("/foghub")
+        .service(
+            web::scope("/play/{rental:[0-9]+}")
+                .service(web_socket_stream)
+                .service(
+                    web::scope("/host/stream/webrtc")
+                        .wrap(actix_web::middleware::from_fn(webrtc_middleware))
+                        .service(webrtc_options)
+                        .service(webrtc_post),
+                ),
+        )
         .app_data(web::JsonConfig::default().limit(16384))
         .route("/me", web::get().to(me))
+        .route("/catalog", web::get().to(catalog))
+        .service(
+            web::resource("/rental")
+                .guard(actix_web::guard::Header("x-foghub-request", "1"))
+                .route(web::post().to(rental::handle)),
+        )
+        .service(
+            web::resource("/member")
+                .guard(actix_web::guard::Header("x-foghub-request", "1"))
+                .route(web::post().to(member::handle)),
+        )
+        .service(
+            web::resource("/favorite")
+                .guard(actix_web::guard::Header("x-foghub-request", "1"))
+                .route(web::post().to(favorite)),
+        )
         .service(
             web::resource("/auth")
                 .guard(actix_web::guard::Header("x-foghub-request", "1"))
@@ -355,5 +596,8 @@ pub fn routes() -> impl HttpServiceFactory {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test fixtures should fail immediately")]
 #[path = "foghub_tests.rs"]
 mod tests;
+
+mod apollo;

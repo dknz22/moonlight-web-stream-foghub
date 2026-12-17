@@ -29,7 +29,7 @@ body.fh:not(.stream) {
     display: flex; align-items: center; padding: 0 24px; min-height: 60px;
     background: #24272d; border-bottom: 1px solid #40434b;
 }
-.fh #root .fh-brand { font-size: 21px; font-weight: 600; }
+.fh #root .fh-brand { color:#fff; font-size: 21px; font-weight: 600; }
 .fh .fh-brand i { background: url(../resources/foghub/foghub.png) center/contain no-repeat; width: 29px; height: 30px; }
 .fh #root .fh-launch { margin: 0 auto 0 14px; color: var(--mint); font-weight: 500; min-height: 40px; }
 .fh .fh-launch:before { content: ""; height: 26px; width: 34px; border-left: 1px solid #575960; background: var(--mint); mask: linear-gradient(black,black) left/1px 100% no-repeat,url(../resources/foghub/foghub_launcher.svg) right center/20px no-repeat; }

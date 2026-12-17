@@ -14,17 +14,52 @@ import { buildUrl } from "./config_"
 import { setStyle as setPageStyle } from "./styles/index"
 import { Account } from "./component/account"
 import { FogHub } from "./component/foghub"
+import { GameCatalog } from "./component/catalog"
+import { Computers } from "./component/computers"
+import { Rentals } from "./component/rental"
 
 setTouchContextMenuEnabled(true)
 const shell = new FogHub()
+const catalog = new GameCatalog()
+const pcs = new Computers()
 const t = shell.labels
 const I = getTranslations(getCurrentLanguage())
 let app: MainApp | null = null
+let account: Account
+const rentals = new Rentals(() => account.restore())
 
 function route() {
     const path = location.hash.slice(2)
-    if (path === "games" || path === "computers" || path === "profile") {
-        shell.show(path)
+    account.hide()
+    rentals.hide()
+    const rental = /^(?:(?:games\/([1-9]\d*)\/)?computers\/([1-9]\d*)\/(schedule|rent)|rental)$/.exec(path)
+    if (rental) {
+        catalog.hide()
+        pcs.hide()
+        shell.show("computers", true)
+        document.getElementById("fh-pcs")!.hidden = true
+        rentals.show(Number(rental[2] || 0), Number(rental[1] || 0), rental[3] === "schedule", !!app)
+        return
+    }
+    const computer = /^(?:games\/([1-9]\d*)\/)?computers(?:\/([1-9]\d*))?$/.exec(path)
+    if (computer) {
+        catalog.hide()
+        shell.show("computers", true)
+        pcs.show(Number(computer[1] || 0), Number(computer[2] || 0), !!app)
+        return
+    }
+    const returning = pcs.hide()
+    const game = /^games(?:\/([1-9]\d*))?$/.exec(path)
+    if (game) {
+        shell.show("games", true)
+        catalog.show(Number(game[1] || 0), returning)
+        return
+    }
+    catalog.hide()
+    if (/^profile(?:\/(?:settings|notifications|balance|plans|history(?:\/[1-9]\d*(?:\/review)?)?))?$/.test(path)) {
+        shell.show("profile")
+        if (app && path === "profile/balance") void account.restore()
+        else account.show()
         return
     }
 
@@ -34,13 +69,14 @@ function route() {
         app.openDetail(host ? Number(host[1]) : null)
     } else {
         shell.show("home")
+        if (app) rentals.home()
     }
 }
 
 async function startApp() {
     const api: Api = { host_url: buildUrl("/api"), bearer: null, user: null, role: null }
     let next: "add" | "settings" | null = null
-    const account = new Account(shell.account, async () => {
+    account = new Account(shell.account, async () => {
         const { role } = await apiGetRole(api, { id: null })
         app = new MainApp(api, role)
         await app.forceFetch(role)
@@ -49,12 +85,16 @@ async function startApp() {
         if (action && location.hash === "#/profile") {
             location.hash = action === "settings" ? "/settings" : "/home"
             if (action === "add") shell.add.click()
+        } else if (location.hash === "#/profile" && rentals.returnTo) {
+            location.hash = rentals.returnTo
+            rentals.returnTo = ""
         } else route()
     })
     shell.add.onclick = () => { next = "add"; location.hash = "/profile" }
     shell.settings.onclick = () => { next = "settings"; location.hash = "/profile" }
     window.addEventListener("hashchange", () => {
         if (location.hash !== "#/profile") next = null
+        if (location.hash !== "#/profile") rentals.returnTo = ""
         route()
     })
     route()

@@ -1,0 +1,13 @@
+{
+  "data_storage": {
+    "type": "json",
+    "path": "/var/lib/foghub-web/data.json",
+    "session_expiration_check_interval": { "secs": 300, "nanos": 0 }
+  },
+  "web_server": {
+    "bind_address": "127.0.0.1:8080",
+    "session_cookie_secure": true,
+    "first_login_create_admin": false,
+    "first_login_assign_global_hosts": false
+  }
+}

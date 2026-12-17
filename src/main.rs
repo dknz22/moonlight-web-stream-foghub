@@ -108,6 +108,8 @@ async fn main() {
     // Start the server
     if let Err(err) = start(config).await {
         error!("{err:?}");
+        drop(guard);
+        std::process::exit(1);
     }
 
     drop(guard);
@@ -250,7 +252,7 @@ impl RootSpanBuilder for ActixDebugSpan {
             Level::DEBUG,
             "http_request",
             method = %request.method(),
-            path = %request.uri().path_and_query().map(|x| x.as_str()).unwrap_or(""),
+            path = %request.path(),
         );
 
         span.in_scope(|| {

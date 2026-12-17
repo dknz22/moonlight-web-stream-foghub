@@ -1,21 +1,20 @@
 import { buildUrl } from "../config_"
 import { accountLabels as t } from "../locales/account"
-import { getCurrentLanguage } from "../i18n"
+import { postFogHub } from "../foghubRequest"
+import { money } from "../money"
 import style from "../styles/account.css"
+import { MemberView } from "./member"
 
 type Page = "login" | "confirm" | "register" | "restore" | "reset"
 type Profile = { id: number, login: string, balance: number }
-type Reply = { user?: Profile, challenge?: boolean, expires_in?: number, field?: string }
+type Reply = { user?: Profile, challenge?: boolean, expires_in?: number, field?: string, status?: number }
 const headings = { login: t.title, confirm: t.second, register: t.register, restore: t.restore, reset: t.reset }
 const actions = { login: t.signIn, confirm: t.confirm, register: t.signup, restore: t.send, reset: t.reset }
 
 async function request(action: Page | "logout" | "me", fields: Record<string, unknown> = {}) {
-    const read = action === "me"
-    const response = await fetch(buildUrl(read ? "/api/foghub/me" : "/api/foghub/auth"), {
-        method: read ? "GET" : "POST", cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json", "X-FogHub-Request": "1" },
-        body: read ? undefined : JSON.stringify({ action, ...fields })
-    })
+    const response = action === "me"
+        ? await fetch(buildUrl("/api/foghub/me"), { cache: "no-store", redirect: "error" })
+        : await postFogHub("auth", { ...fields, action })
     const data: Reply = await response.json().catch(() => ({}))
     return { status: response.status, data }
 }
@@ -54,6 +53,7 @@ export class Account {
     private loginName = ""
     private initialized = false
     private user?: Profile
+    private view = new MemberView(this.panel, () => this.restore(), () => this.logoutButton())
     private channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(buildUrl("/foghub/session")) : null
 
     constructor(private button: HTMLButtonElement, private signedIn: () => Promise<void>) {
@@ -77,6 +77,14 @@ export class Account {
         } catch { this.failure(0) }
     }
 
+    hide() {
+        this.view.hide()
+    }
+
+    show() {
+        if (this.user) this.view.show(this.user)
+    }
+
     private async activate(user: Profile) {
         this.profile(user)
         if (!this.initialized) {
@@ -96,10 +104,11 @@ export class Account {
     }
 
     private failure(status: number) {
+        this.view.hide()
         this.panel.innerHTML = `<p role="alert">${status === 403 ? t.denied : t.unavailable}</p>
             <button type="button" class="fa-main">${t.retry}</button>`
         this.panel.querySelector("button")!.onclick = () => this.restore()
-        this.logoutButton()
+        this.panel.append(this.logoutButton())
     }
 
     private logoutButton() {
@@ -114,24 +123,18 @@ export class Account {
             logout.disabled = false
             logout.textContent = t.unavailable + " " + t.logout
         }
-        this.panel.append(logout)
+        return logout
     }
 
     private profile(user: Profile) {
+        if (!this.user) this.panel.replaceChildren()
         this.user = user
         this.loginName = ""
-        const money = new Intl.NumberFormat(getCurrentLanguage(), {style:"currency", currency:"RUB"}).format(user.balance / 100)
         this.button.querySelector("span")!.textContent = user.login
         const amount = this.button.querySelector("strong") ?? document.createElement("strong")
-        amount.textContent = money
+        amount.textContent = money(user.balance, true)
         this.button.append(amount)
-        this.panel.innerHTML = `<h2></h2><section class="fa-balance">${t.balance}<strong></strong></section>
-            <button class="fa-refresh" type="button">${t.refresh}</button>`
-        this.panel.querySelector("h2")!.textContent = user.login
-        this.panel.querySelector("strong")!.textContent = money
-        const refresh = this.panel.querySelector("button")!
-        refresh.onclick = () => { refresh.disabled = true; void this.restore() }
-        this.logoutButton()
+        if (this.initialized && location.hash.startsWith("#/profile")) this.show()
     }
 
     private form(page: Page, notice = "") {
@@ -203,8 +206,18 @@ export class Account {
                 const {status, data} = await request(page, values)
                 if (status === 410 || (status === 429 && page === "confirm")) return this.form("login", status === 410 ? t.expired : t.limit)
                 if (status === 429) return error(t.limit)
+                if (page === "login") {
+                    if (status === 401) return error(t.credentials, "password")
+                    if (status === 403) return error(t.denied)
+                    if (status === 400 || status === 422) {
+                        const code = data.status ?? status
+                        const message = data.field === "password" ? t.checkPassword :
+                            data.field === "login" ? t.checkLogin : t.rejected
+                        return error(message + " (" + code + ")", data.field)
+                    }
+                }
                 if (status === 422 || status === 400) {
-                    return error(page === "login" ? t.credentials : page === "confirm" ? t.incorrect : t.invalid, data.field)
+                    return error(page === "confirm" ? t.incorrect : t.invalid, data.field)
                 }
                 if (status !== 200) return error(t.unavailable)
                 if (data.challenge) {

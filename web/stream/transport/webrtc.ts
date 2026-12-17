@@ -435,6 +435,8 @@ class WebRtcControlStream implements IControlStream {
         { x: number, y: number, referenceWidth: number, referenceHeight: number } |
         { moveX: number, moveY: number }
         = { moveX: 0, moveY: 0 }
+    private lastMotion = -Infinity
+    private motionPending = false
     private mouseScrollX = 0
     private mouseScrollY = 0
 
@@ -562,6 +564,7 @@ class WebRtcControlStream implements IControlStream {
                     referenceWidth: input.inner.referenceWidth,
                     referenceHeight: input.inner.referenceHeight,
                 }
+                this.queueMotion()
                 break
             case ClientInputEvent_Tags.MouseMoveRelative:
                 if ("moveX" in this.mouseState) {
@@ -573,6 +576,7 @@ class WebRtcControlStream implements IControlStream {
                         moveY: input.inner.deltaY
                     }
                 }
+                this.queueMotion()
                 break
             case ClientInputEvent_Tags.MouseScrollVertical:
                 this.mouseScrollY += input.inner.scrollY
@@ -581,6 +585,7 @@ class WebRtcControlStream implements IControlStream {
                 this.mouseScrollX += input.inner.scrollX
                 break
             case ClientInputEvent_Tags.MouseButton:
+                if (this.motionPending) this.flushMotion()
                 let keyCode = null
                 switch (input.inner.button) {
                     case MouseButton.Left:
@@ -742,7 +747,37 @@ class WebRtcControlStream implements IControlStream {
         }
         globalObject().requestAnimationFrame(this.boundSendBatchedInputs)
 
-        // -- Send mouse
+        if (this.motionPending || "x" in this.mouseState) this.flushMotion()
+
+        // -- Send Mouse Scroll
+        if (this.mouseScrollX != 0) {
+            this.trySendOn(this.mouseAbsolute, new ControlPacket.MouseHorizontalScroll({
+                scrollAmount: this.mouseScrollX
+            }))
+            this.mouseScrollX = 0
+        }
+        if (this.mouseScrollY != 0) {
+            this.trySendOn(this.mouseAbsolute, new ControlPacket.MouseScroll({
+                scrollAmount1: this.mouseScrollY,
+                scrollAmount2: this.mouseScrollY,
+                zero: 0,
+            }))
+            this.mouseScrollY = 0
+        }
+
+        this.sendKeysCompact()
+    }
+
+    // Send the first movement immediately. Coalesce high-rate samples until
+    // the next frame or the next 8 ms window, and flush before a click.
+    private queueMotion() {
+        this.motionPending = true
+        if (performance.now() - this.lastMotion >= 8) this.flushMotion()
+    }
+
+    private flushMotion() {
+        if (this.motionPending) this.lastMotion = performance.now()
+        this.motionPending = false
         if ("x" in this.mouseState) {
             this.trySendOn(this.mouseAbsolute, new ControlPacket.MouseMoveAbsolute({
                 x: this.mouseState.x,
@@ -767,24 +802,6 @@ class WebRtcControlStream implements IControlStream {
                 moveY: 0,
             }
         }
-
-        // -- Send Mouse Scroll
-        if (this.mouseScrollX != 0) {
-            this.trySendOn(this.mouseAbsolute, new ControlPacket.MouseHorizontalScroll({
-                scrollAmount: this.mouseScrollX
-            }))
-            this.mouseScrollX = 0
-        }
-        if (this.mouseScrollY != 0) {
-            this.trySendOn(this.mouseAbsolute, new ControlPacket.MouseScroll({
-                scrollAmount1: this.mouseScrollY,
-                scrollAmount2: this.mouseScrollY,
-                zero: 0,
-            }))
-            this.mouseScrollY = 0
-        }
-
-        this.sendKeysCompact()
     }
 
     private sendKeysCompact() {

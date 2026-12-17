@@ -7,20 +7,21 @@ import { getModalBackground, Modal, showMessage, showModal } from "./component/m
 import { showNotification } from "./component/notification"
 import { getLocalStreamSettings, Settings, TransportType } from "./component/settings_menu"
 import { getSidebarRoot, setSidebar, setSidebarExtended, setSidebarStyle, Sidebar } from "./component/sidebar/index"
-import { adoptRoleDefaultLanguage, getCurrentLanguage, getTranslations, Language, normalizeLanguage } from "./i18n"
+import { adoptRoleDefaultLanguage, getCurrentLanguage, getTranslations, hasStoredLanguage, Language, normalizeLanguage } from "./i18n"
 import { requestKeyboardLock } from "./iframe"
 import "./polyfill/index"
 import { KeyboardModeChangeEvent, likelyHasNativeOnScreenKeyboard, ScreenKeyboard, ScreenKeyboardListener, TextEvent } from "./keyboard"
 import { InfoEvent, Stream, StreamCapabilities } from "./stream/index"
 import { defaultStreamInputConfig, MouseMode, ScreenKeyboardSetVisibleEvent, StreamInputConfig } from "./stream/input"
 import { emptyKeyModifiers } from "./stream/keyboard"
-import { LogMessageType } from "./stream/log"
 import { streamStatsToText } from "./stream/stats"
 import "./styles/index"
 import { LogLevel, uniffiInitAsync, Logger as UniffiLogger, setLogger as uniffiSetLogger } from "./uniffi/entry"
 import { NativeScreenKeyboard } from "./keyboard/native_keyboard"
 import { SimulatedKeyboard } from "./keyboard/simulated_keyboard"
 import { buildUrl } from "./config_"
+import { PlayerControls } from "./component/player"
+import { playerLabels } from "./locales/player"
 
 let I = getTranslations(getCurrentLanguage())
 
@@ -35,12 +36,14 @@ async function startApp() {
 
     const queryParams = new URLSearchParams(location.search)
     let lang = parseLanguageFromQuery(queryParams)
+    if (!lang && queryParams.has("rental") && !hasStoredLanguage()) lang = "ru"
     const bootstrapRole = await apiGetRole(api, { id: null })
     if (!lang) {
         adoptRoleDefaultLanguage(bootstrapRole.role.default_settings)
         lang = getCurrentLanguage()
     }
     I = getTranslations(lang)
+    document.documentElement.lang = lang
 
     const rootElement = document.getElementById("root");
     if (rootElement == null) {
@@ -59,6 +62,16 @@ async function startApp() {
     }
     const hostId = Number.parseInt(hostIdStr)
     const appId = Number.parseInt(appIdStr)
+    const rental = queryParams.get("rental")
+    if (rental !== null) {
+        if (![rental, hostIdStr, appIdStr].every(value =>
+            /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)))
+            || hostId > 0xffffffff || appId > 0xffffffff) {
+            location.replace(buildUrl("/#/rental"))
+            return
+        }
+        api.host_url = buildUrl("/api/foghub/play/" + rental)
+    }
 
     // event propagation on overlays
     const sidebarRoot = getSidebarRoot()
@@ -167,7 +180,8 @@ class ViewerApp implements Component {
 
     private div = document.createElement("div")
 
-    private connectionInfoModal = new ConnectionInfoModal()
+    readonly controls = new PlayerControls(() => this.stream, exitStreamPage)
+    private connectionInfoModal = new ConnectionInfoModal(this.controls)
     private screenKeyboard: ScreenKeyboard
 
     private statsDiv = document.createElement("div")
@@ -210,7 +224,7 @@ class ViewerApp implements Component {
         })
 
         // Configure sidebar
-        this.sidebar = new ViewerSidebar(this)
+        this.sidebar = new ViewerSidebar(this, settings.bitrate, bootstrapRole.permissions.maximum_bitrate_kbps)
         setSidebar(this.sidebar)
 
         // Configure stats element
@@ -337,17 +351,23 @@ class ViewerApp implements Component {
     private async onInfo(event: InfoEvent) {
         const data = event.detail
 
+        if (data.type === "streamEnded" || (data.type === "addDebugLine" &&
+            (data.additional?.type === "fatal" || data.additional?.type === "fatalDescription"))) {
+            this.controls.interrupted()
+        }
         if (data.type == "app") {
             const appName = data.appName
+            this.controls.name(appName)
 
             document.title = `Stream: ${appName}`
         } else if (data.type == "connectionComplete") {
             this.sidebar.onCapabilitiesChange(data.capabilities)
+            this.controls.connected()
 
             this.armFullscreenOnNextInteraction()
         } else if (data.type == "streamEnded") {
             if (data.graceful) {
-                await showMessage(data.message ?? "The stream was gracefully closed!")
+                await showMessage(playerLabels().endedStream)
 
                 exitStreamPage()
             } else {
@@ -912,21 +932,31 @@ class ConnectionInfoModal implements Modal<void> {
 
     private root = document.createElement("div")
 
-    private textTy: LogMessageType | null = null
+    private connected = false
+    private failed = false
+    private labels = playerLabels()
+    private reason = document.createElement("p")
     private text = document.createElement("p")
 
     private options = document.createElement("div")
     private debugDetailButton = document.createElement("button")
-    private closeButton = document.createElement("button")
 
     private debugDetail = "" // We store this seperate because line breaks don't work when the element is not mounted on the dom
     private debugDetailDisplay = document.createElement("div")
 
-    constructor() {
+    constructor(controls: PlayerControls) {
         this.root.classList.add("modal-video-connect")
-
-        this.text.innerText = I.stream.connecting
-        this.root.appendChild(this.text)
+        const brand = document.createElement("strong")
+        brand.textContent = "FogHub"
+        this.text.setAttribute("role","status")
+        this.text.innerText = this.labels.preparing
+        this.reason.hidden = true
+        this.root.append(brand,this.text,this.reason)
+        if (controls.rented) {
+            const note=document.createElement("small")
+            note.textContent=this.labels.billing
+            this.root.append(note)
+        }
 
         this.root.appendChild(this.options)
         this.options.classList.add("modal-video-connect-options")
@@ -935,9 +965,7 @@ class ConnectionInfoModal implements Modal<void> {
         this.debugDetailButton.addEventListener("click", this.onDebugDetailClick.bind(this))
         this.options.appendChild(this.debugDetailButton)
 
-        this.closeButton.innerText = I.stream.close
-        this.closeButton.addEventListener("click", this.onClose.bind(this))
-        this.options.appendChild(this.closeButton)
+        controls.actions(this.options)
 
         this.debugDetailDisplay.classList.add("textlike")
         this.debugDetailDisplay.classList.add("modal-video-connect-debug")
@@ -966,39 +994,38 @@ class ConnectionInfoModal implements Modal<void> {
         const data = event.detail
 
         if (data.type == "connectionComplete") {
+            this.connected = true
+            this.failed = false
+            this.root.classList.remove("fp-failed")
+            this.reason.hidden=true
             const text = I.stream.connectionComplete
             this.text.innerText = text
             this.debugLog(text)
 
             showModal(null)
+        } else if (data.type == "app") {
+            this.text.textContent = this.labels.video
         } else if (data.type == "addDebugLine") {
             const message = data.line.trim()
             if (message) {
                 this.debugLog(message)
 
-                if (!this.textTy) {
-                    this.text.innerText = message
-                    this.textTy = data.additional?.type ?? null
-                } else if (data.additional?.type == "fatalDescription" || data.additional?.type == "ifErrorDescription") {
-                    if (this.text.innerText) {
-                        this.text.innerText += "\n" + message
-                    } else {
-                        this.text.innerText = message
-                    }
-                    this.textTy = data.additional.type
-                }
+                if (!this.failed && !this.connected && /sending offer|sending stream request/i.test(message))
+                    this.text.textContent = this.labels.starting
             }
 
             if (data.additional?.type == "fatal" || data.additional?.type == "fatalDescription") {
+                this.failed=true
+                this.root.classList.add("fp-failed")
+                this.text.textContent = this.connected ? this.labels.lost : this.labels.failed
+                this.reason.hidden=false
+                if (/video format|video renderer|codec/i.test(message)) this.reason.textContent=this.labels.codec
+                else if (!this.reason.textContent) this.reason.textContent=this.labels.check
                 showModal(this)
             } else if (data.additional?.type == "informError") {
                 showNotification(data.line)
             }
         }
-    }
-
-    onClose() {
-        showModal(null)
     }
 
     onFinish(abort: AbortSignal): Promise<void> {
@@ -1030,12 +1057,11 @@ class ViewerSidebar implements Component, Sidebar, ScreenKeyboardListener {
     private fullscreenButton = document.createElement("button")
 
     private statsButton = document.createElement("button")
-    private exitStreamButton = document.createElement("button")
 
     private mouseMode: SelectComponent
     private touchMode: SelectComponent
 
-    constructor(app: ViewerApp) {
+    constructor(app: ViewerApp, bitrate: number, limit: number | null) {
         this.app = app
 
         // -- Configure divs
@@ -1095,21 +1121,6 @@ class ViewerSidebar implements Component, Sidebar, ScreenKeyboardListener {
         })
         this.buttonDiv.appendChild(this.statsButton)
 
-        // Close stream
-        this.exitStreamButton.innerText = I.stream.exit
-        this.exitStreamButton.addEventListener("click", async () => {
-            const stream = this.app.getStream()
-            if (stream) {
-                const success = await stream.stop()
-                if (!success) {
-                    console.debug("Failed to close stream correctly")
-                }
-            }
-
-            exitStreamPage()
-        })
-        this.buttonDiv.appendChild(this.exitStreamButton)
-
         // Select Mouse Mode
         this.mouseMode = new SelectComponent("mouseMode", [
             { value: "relative", name: I.stream.relative },
@@ -1126,7 +1137,7 @@ class ViewerSidebar implements Component, Sidebar, ScreenKeyboardListener {
         // Select Touch Mode
         this.touchMode = new SelectComponent("touchMode", [
             { value: "touch", name: I.stream.touch },
-            { value: "mouseRelative", name: I.stream.relative },
+            { value: "mouseRelative", name: playerLabels().touchpad },
             { value: "localCursor", name: I.stream.localCursor },
             { value: "pointAndDrag", name: I.stream.pointAndDrag }
         ], {
@@ -1135,6 +1146,7 @@ class ViewerSidebar implements Component, Sidebar, ScreenKeyboardListener {
         })
         this.touchMode.addChangeListener(this.onTouchModeChange.bind(this))
         this.touchMode.mount(this.div)
+        app.controls.menu(this.div,this.fullscreenButton,this.statsButton,bitrate,limit)
     }
 
     onCapabilitiesChange(capabilities: StreamCapabilities) {
@@ -1244,7 +1256,7 @@ function exitStreamPage() {
         // In that case, return to the app list instead of leaving a dead viewer.
         window.setTimeout(() => {
             if (!window.closed) {
-                window.location.replace(buildUrl("/"))
+                window.location.replace(buildUrl(new URLSearchParams(location.search).has("rental") ? "/#/rental" : "/"))
             }
         }, 0)
     }

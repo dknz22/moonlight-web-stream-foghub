@@ -20,3 +20,9 @@ web/uniffi
 server
 
 /.idea
+/.env
+/deploy/linux/foghub-web.env
+*.pem
+*.pfx
+*.key
+*.log

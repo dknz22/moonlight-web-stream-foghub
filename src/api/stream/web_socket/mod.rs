@@ -2,7 +2,7 @@ use std::{pin::pin, time::Duration};
 
 use crate::api::{
     bindings::{
-        PairStatus, StreamStatsClientboundMessage, StreamStatsServerboundMessage, WebSocketChannel,
+        StreamStatsClientboundMessage, StreamStatsServerboundMessage, WebSocketChannel,
         WebSocketClientboundMessage, WebSocketServerboundMessage, WebSocketStreamResponse,
     },
     stream::{
@@ -39,7 +39,7 @@ use tracing::{Instrument, debug, debug_span, error, info, instrument, trace, war
 
 use crate::{
     api::stream::create_control_packet_config,
-    app::{AppError, host::HostId, user::AuthenticatedUser},
+    app::{AppError, user::AuthenticatedUser},
 };
 
 /// Queue delay below which the client has caught up and video is sent again.
@@ -84,7 +84,7 @@ pub async fn web_socket_stream(
 
     spawn(
         async move {
-            match handle_ws(user, ws_sender, ws_receiver).await {
+            match handle_ws(req, user, ws_sender, ws_receiver).await {
                 Ok(_) => {}
                 Err(err) => {
                     error!(error = %err, "stream failed");
@@ -98,6 +98,7 @@ pub async fn web_socket_stream(
 }
 
 async fn handle_ws(
+    req: HttpRequest,
     mut user: AuthenticatedUser,
     mut ws_sender: Session,
     mut ws_receiver: MessageStream,
@@ -144,15 +145,14 @@ async fn handle_ws(
     };
 
     // -- Get host
-    let host_id = HostId(stream_request.host_id);
-    let mut host = user.host(host_id).await?;
-
-    let mut client = host.use_moonlight_client(&mut user).await?;
-
-    let pair_status = host.is_paired(&mut user).await?;
-    if !matches!(pair_status, PairStatus::Paired) {
-        return Err(AppError::HostNotPaired);
-    }
+    let mut client = crate::api::foghub::stream_client(
+        &req,
+        &mut user,
+        stream_request.host_id,
+        stream_request.app_id,
+    )
+    .await?;
+    drop(req);
 
     // -- Get Apps
     let app_id = AppId(stream_request.app_id);

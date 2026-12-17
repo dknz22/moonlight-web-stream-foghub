@@ -1,5 +1,26 @@
 # FogHub Web · сборка и выпуск
 
+**Linux и Apache** — [установка, конфигурация, проверка и обновление](deploy/linux/README.md). Пакет для Ильи собирается без тега командой `bash deploy/linux/build.sh` на Linux или в задаче CI для x86_64 GNU/Linux.
+
+## Как выпустить обновление для Ильи
+
+Для обычного обновления достаточно push в ветку. GitHub Actions собирает пакет и проверяет его на временном сервере. Рабочий сервер Ильи обновляется отдельно.
+
+1. Выполни `git status --short --untracked-files=all`. При первом выпуске проверь, что новые файлы из `deploy/linux/`, `src/api/foghub/` и `web/` попали в коммит. Не добавляй локальные настройки, данные аккаунтов и снимки экранов.
+2. Добавь нужные файлы через `git add`, проверь `git diff --cached --stat` и `git diff --cached --check`. Создай коммит и отправь текущую ветку командой `git push -u origin HEAD`. Запомни результат `git rev-parse HEAD`.
+3. Открой [Actions → CI](https://github.com/dknz22/moonlight-web-stream-foghub/actions/workflows/ci.yml). Выбери запуск для своей ветки и коммита. Дождись зелёной отметки. Для повторной сборки без нового коммита выбери **Run workflow** и нужную ветку.
+4. В **Summary → Artifacts** скачай **foghub-web-linux-x86_64**. Распакуй ZIP. В PowerShell выполни `Get-FileHash .\foghub-web-linux.tar.gz -Algorithm SHA256` и сравни результат с SHA-256 в Summary.
+5. Передай Илье архив `foghub-web-linux.tar.gz`, файл `foghub-web-linux.tar.gz.sha256`, номер коммита и [инструкцию](deploy/linux/README.md). Можно передать ссылку на запуск, если у Ильи есть доступ к Actions и он вошёл в GitHub.
+6. После обновления проверь вход, каталог и выход по HTTPS. Локальную копию предыдущего пакета сохрани для отката. Перезапуск прерывает трансляции и сбрасывает привязки Apollo, при этом аренда может оставаться платной.
+
+## Когда нужен публичный GitHub Release
+
+**Тег `v*` запускает публикацию.** Текущий CI собирает дополнительные платформы, создаёт GitHub Release без черновика и запускает задачи Docker Hub. Специальный пакет FogHub с установщиком ищи в Artifacts. Архивы в Releases имеют другой состав.
+
+Для публичного выпуска сначала проверь успешную сборку ветки, права на публикацию и настройки Docker Hub (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`). В [Prepare Release](.github/workflows/prepare-release.yml) нужен секрет `GH_PAT` с правами на запись в выбранную ветку и создание тега. Проверь, что номер версии ещё не занят.
+
+В **Actions → Prepare Release → Run workflow** выбери проверенную ветку, укажи её также в поле **Branch to release from** и введи новую версию в формате `X.Y.Z`. Сценарий сам меняет Cargo.toml и Cargo.lock, отправляет коммит и тег. Проверь запуск CI для тега, файлы в Releases и результат задач Docker. При ошибке сначала посмотри, какие шаги уже опубликовали данные. Не запускай Prepare Release повторно с той же версией.
+
 ## Проверенный локальный запуск
 
 На Windows проверена официальная [сборка Moonlight Web v3.1.0](https://github.com/MrCreativ3001/moonlight-web-stream/releases/tag/v3.1.0) для x86_64-pc-windows-gnu. SHA-256 архива сверена с данными релиза. Распакованная папка `server/package/` игнорируется Git и отсутствует в свежем клоне. В ней лежат исполняемый файл и каталог `static/`.
@@ -48,6 +69,10 @@ Copy-Item dist (Join-Path $stage.FullName 'static') -Recurse
 Set-Location $stage.FullName
 .\web-server.exe --bind-address 127.0.0.1:8082
 ```
+
+## Проксирование трансляции FogHub
+
+На отдельном поддомене проксируй весь корень на локальный HTTP-сервер. Для WebSocket нужен Upgrade на обоих путях — `/api/host/stream/web_socket` и `/api/foghub/play/<номер аренды>/host/stream/web_socket`. Если в Apache заданы отдельные правила, размести их перед общим правилом для корня. Для WebRTC пропускай OPTIONS и POST на соответствующие пути `.../host/stream/webrtc`, а PATCH и DELETE по адресу из Location на `/api/host/stream/webrtc/<номер потока>`. При использовании префикса добавь его ко всем путям. Настройка на внешнем сервере пока не проверялась.
 
 ## Подготовка выпуска FogHub · план
 

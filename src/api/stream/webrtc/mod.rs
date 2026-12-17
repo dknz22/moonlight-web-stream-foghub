@@ -1,4 +1,3 @@
-use crate::api::bindings::PairStatus;
 use crate::api::stream::webrtc::audio::AudioChannel;
 use crate::api::stream::webrtc::control::ControlChannel;
 use crate::api::stream::webrtc::ext_color_space::COLOR_SPACE_URI;
@@ -59,7 +58,6 @@ use crate::api::stream::webrtc::convert::into_webrtc_ice_candidate;
 use crate::api::stream::webrtc::ice_servers::generate_ice_servers;
 use crate::api::stream::{PACKET_SIZE, apply_role_restrictions};
 use crate::app::App;
-use crate::app::host::HostId;
 use crate::app::stream::{ExternalStreamEvent, Stream, StreamId};
 use crate::app::{AppError, user::AuthenticatedUser};
 
@@ -287,16 +285,8 @@ pub async fn webrtc_post(
     let Some(host_id) = session.host_id else {
         return Err(AppError::HostNotFound);
     };
-    let host_id = HostId(host_id);
-
-    // Get host
-    let mut host = user.host(host_id).await?;
-    let mut client = host.use_moonlight_client(&mut user).await?;
-
-    let pair_status = host.is_paired(&mut user).await?;
-    if !matches!(pair_status, PairStatus::Paired) {
-        return Err(AppError::HostNotPaired);
-    }
+    let mut client =
+        crate::api::foghub::stream_client(&req, &mut user, host_id, session.app_id).await?;
 
     // Get app
     let app_id = AppId(session.app_id);

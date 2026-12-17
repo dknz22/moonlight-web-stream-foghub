@@ -15,7 +15,7 @@ export class ContextDestinationNodeAudioPlayer extends AudioContextBasePipe impl
 
     static readonly type = "audionode"
 
-    private destination: AudioNode | null = null
+    private destination: GainNode | null = null
     private currentSource: AudioNode | null = null
 
     constructor(logger?: Logger) {
@@ -27,13 +27,18 @@ export class ContextDestinationNodeAudioPlayer extends AudioContextBasePipe impl
     setup(setup: AudioPlayerSetup) {
         const result = super.setup(setup)
 
-        this.destination = this.getAudioContext().destination;
+        this.destination = this.getAudioContext().createGain()
+        this.destination.connect(this.getAudioContext().destination)
 
         if (this.currentSource) {
             this.currentSource.connect(this.destination)
         }
 
         return result
+    }
+
+    setOutputVolume(value: number) {
+        this.destination?.gain.setTargetAtTime(value, this.getAudioContext().currentTime, 0.01)
     }
 
     setSource(source: AudioNode): void {

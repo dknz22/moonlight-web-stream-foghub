@@ -9,10 +9,11 @@ const paths = {
     computers: "M2 4h20v13H2zM12 17v4m-5 0h10",
     profile: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21q0-7 8-7t8 7Z",
     back: "M20 12H4m7-7-7 7 7 7",
+    search: "M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM16 15l6 6",
     add: "M12 4v16M4 12h16"
 }
 
-function icon(key: keyof typeof paths) {
+export function icon(key: keyof typeof paths) {
     return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`
 }
 
@@ -48,6 +49,7 @@ export class FogHub {
                 ${link("home")}${tabs.map(link).join("")}
             </nav>
             <main class="fh-home">
+                <section id="fh-active" class="rh" hidden></section>
                 <div class="fh-heading"><h1>${t.mine}</h1>
                     <button id="fh-add" class="fh-primary">${icon("add")}${t.add}</button>
                 </div>
@@ -62,6 +64,9 @@ export class FogHub {
             </main>
             <main class="fh-catalog">
                 <h1 tabindex="-1"></h1>
+                <section id="fh-games" hidden></section>
+                <section id="fh-pcs" hidden></section>
+                <section id="fh-rental" class="rh" hidden></section>
                 <section id="fh-profile" hidden></section>
                 <div class="fh-soon"><div></div>${t.soon}</div>
             </main>
@@ -108,7 +113,9 @@ export class FogHub {
         if (error) progress.textContent = this.labels.error
     }
 
-    show(page: "home" | "detail" | CatalogTab) {
+    show(page: "home" | "detail" | CatalogTab, gameView = false) {
+        document.getElementById("fh-games")!.hidden = !gameView || page !== "games"
+        document.getElementById("fh-pcs")!.hidden = page !== "computers"
         const catalog = page !== "home" && page !== "detail"
         this.root.dataset.page = catalog ? "catalog" : page
         for (const link of this.root.querySelectorAll<HTMLElement>("[data-tab]")) {
@@ -117,9 +124,10 @@ export class FogHub {
         }
         if (catalog) {
             const heading = this.root.querySelector<HTMLElement>(".fh-catalog h1")!
+            heading.hidden = gameView
             heading.textContent = this.labels[page]
             document.getElementById("fh-profile")!.hidden = page !== "profile"
-            this.root.querySelector<HTMLElement>(".fh-soon")!.hidden = page === "profile"
+            this.root.querySelector<HTMLElement>(".fh-soon")!.hidden = gameView || page === "profile"
             this.root.querySelector(".fh-soon div")!.innerHTML = icon(page)
             heading.focus({ preventScroll: true })
         } else if (page === "home") {

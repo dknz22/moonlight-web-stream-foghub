@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - '**'
@@ -9,7 +10,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -43,23 +44,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: x86_64-pc-windows-gnu
-            app-suffix: .exe
-          - target: x86_64-unknown-linux-gnu
-            app-suffix: ""
-          - target: x86_64-unknown-linux-musl
-            app-suffix: ""
-          - target: aarch64-unknown-linux-gnu
-            app-suffix: ""
-          - target: aarch64-unknown-linux-musl
-            app-suffix: ""
-          - target: aarch64-apple-darwin
-            app-suffix: ""
-            runner: macos-26
-          - target: x86_64-apple-darwin
-            app-suffix: ""
-            runner: macos-26-intel
+        # Keep the upstream platform matrix for version tags only.
+        include: >-
+          ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '[
+            {"target":"x86_64-pc-windows-gnu","app-suffix":".exe"},
+            {"target":"x86_64-unknown-linux-gnu","app-suffix":""},
+            {"target":"x86_64-unknown-linux-musl","app-suffix":""},
+            {"target":"aarch64-unknown-linux-gnu","app-suffix":""},
+            {"target":"aarch64-unknown-linux-musl","app-suffix":""},
+            {"target":"aarch64-apple-darwin","app-suffix":"","runner":"macos-26"},
+            {"target":"x86_64-apple-darwin","app-suffix":"","runner":"macos-26-intel"}
+          ]' || '[{"target":"x86_64-unknown-linux-gnu","app-suffix":""}]') }}
 
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
@@ -108,8 +103,70 @@ jobs:
         npm ci
         npm run build
         mv dist static
+
+    - name: Package and smoke-test FogHub on Linux
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: |
+        node_modules/.bin/tsc --noEmit
+        bash deploy/linux/package.sh web-server static
+        bash deploy/linux/test-package.sh
+
+    - name: Check systemd and Apache on the disposable Ubuntu runner
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y apache2 ssl-cert
+        work=$(mktemp -d)
+        tar -xzf target/foghub-web-linux.tar.gz -C "$work"
+        cd "$work"
+        sudo bash deploy/install.sh
+        sudo systemd-analyze verify /etc/systemd/system/foghub-web.service
+        sudo systemctl start foghub-web
+        sudo a2enmod ssl headers proxy proxy_http
+        sed -e 's|/etc/letsencrypt/live/web.foghub.ru/fullchain.pem|/etc/ssl/certs/ssl-cert-snakeoil.pem|' \
+            -e 's|/etc/letsencrypt/live/web.foghub.ru/privkey.pem|/etc/ssl/private/ssl-cert-snakeoil.key|' \
+            deploy/web.foghub.ru.conf | sudo tee /etc/apache2/sites-available/foghub-test.conf >/dev/null
+        sudo a2ensite foghub-test
+        sudo apachectl configtest
+        sudo systemctl restart apache2
+        bash deploy/smoke.sh http://127.0.0.1:8080
+        # Test TLS routing with a disposable self-signed certificate on loopback only.
+        curl() { command curl -k --noproxy '*' --resolve web.foghub.ru:443:127.0.0.1 "$@"; }
+        source deploy/smoke.sh https://web.foghub.ru
+        check GET /api/foghub/me 403 -H "Origin: https://unrelated.invalid"
+        check GET /api/foghub/me 401 -H "Origin: https://web.foghub.ru"
+        sudo systemctl stop foghub-web
+        python3 "$GITHUB_WORKSPACE/deploy/linux/test-upgrade.py"
+
+    - name: Upload FogHub Linux package
+      id: linux-package
+      uses: actions/upload-artifact@v7
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      with:
+        name: foghub-web-linux-x86_64
+        path: |
+          target/foghub-web-linux.tar.gz
+          target/foghub-web-linux.tar.gz.sha256
+        if-no-files-found: error
+
+    - name: Show download and checksum
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      env:
+        DOWNLOAD: ${{ steps.linux-package.outputs.artifact-url }}
+      run: |
+        {
+          echo "### FogHub Web · Linux x86_64"
+          echo "[Download package and SHA-256]($DOWNLOAD)"
+          echo
+          echo "Commit \`$GITHUB_SHA\`"
+          echo
+          echo '~~~'
+          cat target/foghub-web-linux.tar.gz.sha256
+          echo '~~~'
+        } >> "$GITHUB_STEP_SUMMARY"
   
     - name: Upload build artifact
+      if: startsWith(github.ref, 'refs/tags/v')
       uses: actions/upload-artifact@v7
       with:
         name: moonlight-web-${{ matrix.target }}
@@ -118,6 +175,8 @@ jobs:
           static
 
   create-release:
+    permissions:
+      contents: write
     name: Create GitHub Release
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
@@ -139,6 +198,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   release:
+    permissions:
+      contents: write
     name: Publish GitHub Release Artifacts
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
@@ -195,7 +256,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   docker:
-    name: Docker ${{ matrix.name }}
+    name: Docker ${{ matrix.arch }}
     needs: build
 
     if: startsWith(github.ref, 'refs/tags/v')
@@ -222,13 +283,13 @@ jobs:
           path: ./docker/moonlight-web
 
       - name: Log in to Docker Hub
-        uses: docker/login-action@v2
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build Docker image
-        uses: docker/build-push-action@v4
+        uses: docker/build-push-action@v7
         with:
           context: ./docker/
           file: ./docker/Dockerfile.action
@@ -246,7 +307,7 @@ jobs:
 
     steps:
       - name: Log in to Docker Hub
-        uses: docker/login-action@v2
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -270,7 +331,7 @@ jobs:
 
     steps:
       - name: Log in to Docker Hub
-        uses: docker/login-action@v2
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
